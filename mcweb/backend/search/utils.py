@@ -409,17 +409,17 @@ def all_content_csv_generator(pqs: list[ParsedQuery], user_id, is_staff, delay =
         # phil: moved outside per-query loop (so headers appear once)
         first_page = True
         for pq in pqs:
-            provider = pq_provider(pq)
-            generator = provider.all_items(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
-            # wrap all_items generator in an iterator that tracks quota usage:
-            for page in QuotaHistory.quota_iterate(generator, user_id, is_staff, pq.provider_name):
-                if first_page:  # send back column names, which differ by platform
-                    yield sorted(page[0].keys())
-                    first_page = False
-                for story in page:
-                    yield [v for k, v in sorted(story.items())]
-                if delay > 0.0:
-                    time.sleep(delay)
+            with pq_provider(pq) as provider:
+                generator = provider.all_items(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
+                # wrap all_items generator in an iterator that tracks quota usage:
+                for page in QuotaHistory.quota_iterate(generator, user_id, is_staff, pq.provider_name):
+                    if first_page:  # send back column names, which differ by platform
+                        yield sorted(page[0].keys())
+                        first_page = False
+                    for story in page:
+                        yield [v for k, v in sorted(story.items())]
+                    if delay > 0.0:
+                        time.sleep(delay)
     return data_generator
 
 def pq_basename(pq: ParsedQuery, file_type: FileType) -> str:

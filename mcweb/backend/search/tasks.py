@@ -10,17 +10,13 @@ import os
 import zipfile
 from io import StringIO, BytesIO
 
-# PyPI
-import mc_providers
-
 # mcweb/backend/search (local directory)
 from .utils import (
     FileType,                   # for pq_basename
     ParsedQuery,
     all_content_csv_generator,
     parsed_query_from_dict,
-    pq_basename,
-    pq_provider
+    pq_basename
 )
 
 # mcweb/backend
