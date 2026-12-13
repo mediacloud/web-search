@@ -1,4 +1,11 @@
 [
+{"version":"v3.2.4",
+ "date":"2026-12-13",
+ "notes":[
+   "Keep track of user query time used",
+   "Use provider and quota contexts"
+ ]
+},
 {"version":"v3.2.3",
  "date":"2026-11-12",
  "notes":[
