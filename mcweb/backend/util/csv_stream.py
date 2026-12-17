@@ -56,6 +56,6 @@ def streaming_csv_response(iterator_func: Callable[[], Iterable[tuple]],
     response = StreamingHttpResponse(_chunk(), content_type="text/csv")
     if filename:
         # 3. Add additional headers to the response
-        response['Content-Disposition'] = f"attachment; filename={filename}.csv"
+        response['Content-Disposition'] = f'attachment; filename="{filename}.csv"'
     # 4. Return the response
     return response
