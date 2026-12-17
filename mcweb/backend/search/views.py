@@ -176,10 +176,9 @@ def handle_429(func):
 @ratelimit(key="user", rate=query_rate)
 def total_count(request):
     pq = parse_query(request)
-    provider = pq_provider(pq)
 
     # NOTE: current cost is one, regardless of the fact it does two OVERVIEW queries
-    with QuotaHistory.context(request.user, pq.provider_name, Cost.TOTAL):
+    with QuotaHistory.context(request.user, pq.provider_name, Cost.TOTAL), pq_provider(pq) as provider:
         relevant_count = provider.count(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
         try:
             total_content_count = provider.count(provider.everything_query(), pq.start_date, pq.end_date, **pq.provider_props)
@@ -195,7 +194,7 @@ def csv_response(filename: str) -> HttpResponse:
     assert filename.endswith(".csv")
     return HttpResponse(
         content_type='text/csv',
-        headers={'Content-Disposition': f"attachment; filename={filename}"},
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'},
     )
 
 def csv_response_pq_type(pq: ParsedQuery, type: FileType) -> HttpResponse:
@@ -216,8 +215,7 @@ def _count_over_time(request, pq):
     of the wildcard query??  Interactive search uses POST, but always
     wants normalized data.
     """
-    provider = pq_provider(pq)
-    with QuotaHistory.context(request.user, pq.provider_name, Cost.COT):
+    with QuotaHistory.context(request.user, pq.provider_name, Cost.COT), pq_provider(pq) as provider:
         try:
             return (True, provider.normalized_count_over_time(pq.query, pq.start_date, pq.end_date, **pq.provider_props))
         except UnsupportedOperationException:
@@ -254,7 +252,6 @@ def count_by_source_over_interval(request):
     """
 
     pq, params = parse_query_params(request)
-    provider = pq_provider(pq)
 
     normalize = True
     interval = str(params.get("interval", "week")).lower()
@@ -286,22 +283,24 @@ def count_by_source_over_interval(request):
     else:  # year
         num_intervals = max(1, (pq.end_date.year - pq.start_date.year) + 1)
 
-    max_buckets = provider.MAX_2D_AGG_BUCKETS
-    if num_intervals * len(domains) > max_buckets:
-        return error_response(
-            f"Too many sources*time-buckets selected for this query (max {max_buckets})"
-        )
+    with pq_provider(pq) as provider:
+        max_buckets = provider.MAX_2D_AGG_BUCKETS
+        if num_intervals * len(domains) > max_buckets:
+            return error_response(
+                f"Too many sources*time-buckets selected for this query (max {max_buckets})"
+            )
 
-    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.TWO_D):
-        matching = provider.two_d_aggregation(
-            query=pq.query,
-            start_date=pq.start_date,
-            outer_field="publish_date",
-            inner_field="media_name",
-            interval=interval,
-            num_intervals=num_intervals,
-            domains=domains
-        )
+        with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.TWO_D):
+            matching = provider.two_d_aggregation(
+                query=pq.query,
+                start_date=pq.start_date,
+                outer_field="publish_date",
+                inner_field="media_name",
+                interval=interval,
+                num_intervals=num_intervals,
+                domains=domains
+            )
+    # end with pq_provider(pq) as provider
 
     shaped_data = []
     if normalize:
@@ -352,8 +351,7 @@ def sample(request):
     indexed stories in the Directory
     """
     pq = parse_query(request)
-    provider = pq_provider(pq)
-    with QuotaHistory.context(request.user, pq.provider_name, Cost.SAMPLE):
+    with QuotaHistory.context(request.user, pq.provider_name, Cost.SAMPLE), pq_provider(pq) as provider:
         response = provider.sample(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
     return json_response({"sample": response})
 
@@ -374,8 +372,8 @@ def story_detail(request):
     pq, params = parse_query_params(request, is_search=False) # unlikely to handle POST!
     story_id = params.get("storyId")
     platform = params.get("platform")
-    provider = pq_provider(pq, platform)
-    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.ITEM):
+    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.ITEM), pq_provider(pq, platform) as provider:
+
         story_details = provider.item(story_id)
     if not request.user.is_staff: # maybe some group membership?
         del story_details['text']
@@ -386,8 +384,7 @@ def _sources(request, pq):
     """
     Helper for JSON/interactive and CSV/download endpoints.
     """
-    provider = pq_provider(pq)
-    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.SRCS):
+    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.SRCS), pq_provider(pq) as provider:
         return provider.sources(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
 
 @api_stats  # PLEASE KEEP FIRST!
@@ -428,8 +425,7 @@ def _languages(request, pq):
     """
     Helper for JSON/interactive and CSV/download endpoints.
     """
-    provider = pq_provider(pq)
-    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.LANG):
+    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.LANG), pq_provider(pq) as provider:
         return provider.languages(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
 
 @api_stats  # PLEASE KEEP FIRST!
@@ -472,7 +468,6 @@ def download_languages_csv(request):
 @ratelimit(key="user", rate=query_rate)
 def story_list(request):
     pq = parse_query(request)
-    provider = pq_provider(pq)
 
     # support returning text content for staff only
     if pq.provider_props.get('expanded') is not None:
@@ -496,7 +491,7 @@ def story_list(request):
     # strictly necessary, *BUT* it's presense here means users cannot pass it in
     # as an parameter.  This MAY be a feature, as it's possible to imagine that
     # some untested value(s) of sort_field might cause pathological behavior!
-    with QuotaHistory.context(request.user, pq.provider_name, cost):
+    with QuotaHistory.context(request.user, pq.provider_name, cost), pq_provider(pq) as provider:
         page, pagination_token = provider.paged_items(pq.query, pq.start_date, pq.end_date, **pq.provider_props, sort_field="indexed_date")
     return json_response({"stories": page, "pagination_token": pagination_token})
 
@@ -505,8 +500,7 @@ def _words(request, pq):
     """
     Helper for JSON/interactive and CSV/download endpoints.
     """
-    provider = pq_provider(pq)
-    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.WORDS):
+    with QuotaHistory.context(request.user, pq.provider_name, incr=Cost.WORDS), pq_provider(pq) as provider:
         return provider.words(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
 
 @api_stats  # PLEASE KEEP FIRST!
@@ -574,8 +568,8 @@ def _total_for_all_queries(request, parsed_queries):
     total = 0
     for pq in parsed_queries:
         QuotaHistory.check_quota(request.user.id, request.user.is_staff, pq.provider_name)
-        provider = pq_provider(pq)
-        total += provider.count(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
+        with pq_provider(pq) as provider:
+            total += provider.count(pq.query, pq.start_date, pq.end_date, **pq.provider_props)
     return total
 
 @api_stats  # PLEASE KEEP FIRST!
