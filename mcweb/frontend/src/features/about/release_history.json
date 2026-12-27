@@ -1,4 +1,11 @@
 [
+{"version":"v3.2.5",
+ "date":"2026-12-27",
+ "notes":[
+   "Fix CSV filename handling",
+   "Use provider contexts"
+ ]
+},
 {"version":"v3.2.4",
  "date":"2026-12-13",
  "notes":[
